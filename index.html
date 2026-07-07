@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>生存槍戰 - 3D 空間萬題挑戰版</title>
+    <!-- 引入 Tailwind CSS 與 Three.js 3D 引擎 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #0b0f19;
+            font-family: 'Microsoft JhengHei', sans-serif;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        .pointer-events-auto {
+            pointer-events: auto;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 背景音樂 -->
+    <audio id="bgMusic" src="勁爆背景.mp3" loop></audio>
+
+    <!-- 3D 遊戲畫布 -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- UI 介面層 -->
+    <div id="ui-layer" class="p-4 flex flex-col justify-between">
+        
+        <!-- 頂部資訊列 -->
+        <div class="flex justify-between items-start">
+            <div class="bg-gray-900 bg-opacity-85 p-4 rounded-lg border border-gray-700 shadow-xl pointer-events-auto backdrop-blur-sm">
+                <div class="text-white text-xl font-bold mb-2">
+                    💖 血量: <span id="hpText" class="text-red-400">1000 / 1000</span>
+                </div>
+                <!-- 血條 -->
+                <div class="w-48 h-4 bg-gray-700 rounded-full overflow-hidden">
+                    <div id="hpBar" class="h-full bg-red-500 transition-all duration-200" style="width: 100%;"></div>
+                </div>
+                <div class="text-yellow-400 text-xl font-bold mt-3">
+                    💰 遊戲幣: <span id="coinText">0</span>
+                </div>
+                <div class="text-blue-300 text-lg font-bold mt-1">
+                    🔫 槍枝等級: <span id="gunLevelText">1</span>
+                </div>
+                <!-- 擊殺數、怪物等級與題庫進度 -->
+                <div class="text-purple-300 text-sm font-bold mt-2 pt-2 border-t border-gray-700">
+                    💀 累計擊敗: <span id="killCountText" class="text-white">0</span> / 20
+                </div>
+                <div class="text-red-300 text-sm font-bold">
+                    👾 怪物強度: <span id="monsterLevelText" class="text-white">Lv 1</span>
+                </div>
+                <div class="text-green-300 text-sm font-bold mt-1">
+                    📚 題庫進度: <span id="quizCountText" class="text-white">0</span> / 10000
+                </div>
+            </div>
+
+            <!-- 右上角按鈕區 -->
+            <div class="flex flex-col gap-2">
+                <button id="shopBtn" class="pointer-events-auto bg-yellow-600 hover:bg-yellow-500 text-white font-bold py-3 px-6 rounded-lg shadow-lg border-2 border-yellow-400 transition transform hover:scale-105">
+                    商店 (按 B)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 益智問答面板 (每5秒出現一次，預設隱藏) -->
+    <div id="quizPanel" class="hidden absolute inset-0 bg-black bg-opacity-80 flex justify-center items-center z-40">
+        <div class="bg-gray-850 border-2 border-blue-500 p-8 rounded-xl shadow-2xl w-full max-w-2xl text-white text-center mx-4 backdrop-blur-md">
+            <div class="text-green-400 text-lg font-bold mb-2">🌿 生物五大界挑戰 🌿</div>
+            <h2 class="text-xl font-bold mb-4">答對即可獲得金幣與療癒！(不重複題庫)</h2>
+            <div id="questionText" class="text-2xl font-extrabold text-yellow-300 my-6 px-4 leading-relaxed">題目載入中...</div>
+            
+            <div id="quizOptions" class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <!-- 選項會由 JS 動態生成 -->
+            </div>
+            <div id="quizFeedback" class="text-lg font-bold h-12 flex items-center justify-center px-4"></div>
+        </div>
+    </div>
+
+    <!-- 商店面板 (預設隱藏) -->
+    <div id="shopPanel" class="hidden absolute inset-0 bg-black bg-opacity-80 flex justify-center items-center z-50">
+        <div class="bg-gray-800 border-2 border-yellow-500 p-8 rounded-xl shadow-2xl w-full max-w-lg text-white">
+            <h2 class="text-3xl font-bold text-center text-yellow-400 mb-6">🛒 裝備商店 🛒</h2>
+            
+            <div id="shopMessage" class="text-center text-red-400 font-bold h-6 mb-4"></div>
+
+            <div class="space-y-4">
+                <div class="flex justify-between items-center bg-gray-700 p-4 rounded-lg">
+                    <div>
+                        <h3 class="text-xl font-bold text-green-400">小型補血包</h3>
+                        <p class="text-sm text-gray-300">回復 250 點生命值</p>
+                    </div>
+                    <button onclick="buyItem('heal_small')" class="bg-green-600 hover:bg-green-500 px-4 py-2 rounded font-bold transition">
+                        $15
+                    </button>
+                </div>
+
+                <div class="flex justify-between items-center bg-gray-700 p-4 rounded-lg">
+                    <div>
+                        <h3 class="text-xl font-bold text-green-400">大型補血包</h3>
+                        <p class="text-sm text-gray-300">回復 500 點生命值</p>
+                    </div>
+                    <button onclick="buyItem('heal_large')" class="bg-green-600 hover:bg-green-500 px-4 py-2 rounded font-bold transition">
+                        $25
+                    </button>
+                </div>
+
+                <div class="flex justify-between items-center bg-gray-700 p-4 rounded-lg border border-blue-500">
+                    <div>
+                        <h3 id="upgradeTitle" class="text-xl font-bold text-blue-400">升級槍枝 (Lv 2)</h3>
+                        <p id="upgradeDesc" class="text-sm text-gray-300">提升傷害與射速</p>
+                    </div>
+                    <button id="upgradeBtn" onclick="buyItem('upgrade_gun')" class="bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded font-bold transition">
+                        $50
+                    </button>
+                </div>
+            </div>
+
+            <div class="mt-8 text-center">
+                <button id="closeShopBtn" class="bg-gray-600 hover:bg-gray-500 text-white font-bold py-2 px-8 rounded-lg transition">
+                    關閉商店 (繼續遊戲)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 遊戲結束畫面 -->
+    <div id="gameOverPanel" class="hidden absolute inset-0 bg-black bg-opacity-90 flex justify-center items-center z-50">
+        <div class="text-center">
+            <h1 class="text-6xl font-bold text-red-600 mb-4">GAME OVER</h1>
+            <p class="text-white text-2xl mb-8">你被怪物擊敗了...</p>
+            <button onclick="location.reload()" class="bg-white text-black hover:bg-gray-200 font-bold py-3 px-8 rounded-lg text-xl transition">
+                重新開始
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- Three.js 基礎設定 ---
+        const canvas = document.getElementById('gameCanvas');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x0b0f19, 0.015);
+
+        // 3D 相機：斜俯視視角
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        
+        const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.shadowMap.enabled = true;
+
+        // 燈光系統
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(20, 40, 20);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        // 地板：立體科幻光格線
+        const floorGeo = new THREE.PlaneGeometry(300, 300);
+        const floorMat = new THREE.MeshStandardMaterial({ 
+            color: 0x111625, 
+            roughness: 0.8 
+        });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        const gridHelper = new THREE.GridHelper(300, 100, 0x4f46e5, 0x1e1b4b);
+        gridHelper.position.y = 0.01;
+        scene.add(gridHelper);
+
+        // 3D 玩家物件組 (Sphere + Gun barrel)
+        const playerGroup = new THREE.Group();
+        scene.add(playerGroup);
+
+        const bodyGeo = new THREE.SphereGeometry(1, 32, 32);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.3, metalness: 0.1 });
+        const playerBody = new THREE.Mesh(bodyGeo, bodyMat);
+        playerBody.castShadow = true;
+        playerBody.position.y = 1;
+        playerGroup.add(playerBody);
+
+        const gunGeo = new THREE.CylinderGeometry(0.2, 0.2, 1.2, 16);
+        const gunMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af });
+        const playerGun = new THREE.Mesh(gunGeo, gunMat);
+        playerGun.rotation.z = Math.PI / 2;
+        playerGun.position.set(1, 1, 0); // 朝向 X 軸
+        playerGroup.add(playerGun);
+
+        // 遊戲狀態與變數
+        let isPaused = false;
+        let isGameOver = false;
+        let isQuizActive = false;
+        let lastQuizTime = Date.now();
+        const QUIZ_INTERVAL = 5000;
+        
+        let totalKills = 0;
+        let killsForNextLevel = 0;
+        let monsterLevel = 1;
+        let answeredQuestionsCount = 0;
+
+        // 輸入控制
+        const keys = { w: false, a: false, s: false, d: false };
+        const mousePosition = new THREE.Vector2();
+        const raycaster = new THREE.Raycaster();
+        let isMouseDown = false;
+
+        // 背景音樂控制
+        let musicStarted = false;
+        function startMusic() {
+            if (!musicStarted) {
+                const bgMusic = document.getElementById('bgMusic');
+                if(bgMusic) {
+                    bgMusic.volume = 0.4; // 設定適中音量，以免蓋過遊戲音效
+                    bgMusic.play().catch(e => console.log("音樂自動播放受到瀏覽器限制，等待玩家互動"));
+                    musicStarted = true;
+                }
+            }
+        }
+
+        window.addEventListener('keydown', (e) => {
+            startMusic(); // 按下按鍵時嘗試播放音樂
+            if (isQuizActive) return;
+            const key = e.key.toLowerCase();
+            if (keys.hasOwnProperty(key)) keys[key] = true;
+            if (key === 'b') toggleShop();
+        });
+        window.addEventListener('keyup', (e) => {
+            const key = e.key.toLowerCase();
+            if (keys.hasOwnProperty(key)) keys[key] = false;
+        });
+        window.addEventListener('mousemove', (e) => {
+            // 標準化滑鼠座標，用於 3D 空間射線檢測瞄準
+            mousePosition.x = (e.clientX / window.innerWidth) * 2 - 1;
+            mousePosition.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        });
+        window.addEventListener('mousedown', (e) => {
+            startMusic(); // 點擊滑鼠時嘗試播放音樂
+            if (isQuizActive || isPaused || isGameOver) return;
+            if (e.button === 0) isMouseDown = true;
+        });
+        window.addEventListener('mouseup', (e) => {
+            if (e.button === 0) isMouseDown = false;
+        });
+
+        // 視窗縮放適應
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        const hpText = document.getElementById('hpText');
+        const hpBar = document.getElementById('hpBar');
+        const coinText = document.getElementById('coinText');
+        const gunLevelText = document.getElementById('gunLevelText');
+        const killCountText = document.getElementById('killCountText');
+        const monsterLevelText = document.getElementById('monsterLevelText');
+        const quizCountText = document.getElementById('quizCountText');
+        
+        const shopPanel = document.getElementById('shopPanel');
+        const quizPanel = document.getElementById('quizPanel');
+        const gameOverPanel = document.getElementById('gameOverPanel');
+        
+        const shopMessage = document.getElementById('shopMessage');
+        const upgradeTitle = document.getElementById('upgradeTitle');
+        const upgradeDesc = document.getElementById('upgradeDesc');
+        const upgradeBtn = document.getElementById('upgradeBtn');
+        
+        const questionText = document.getElementById('questionText');
+        const quizOptions = document.getElementById('quizOptions');
+        const quizFeedback = document.getElementById('quizFeedback');
+
+        document.getElementById('shopBtn').addEventListener('click', toggleShop);
+        document.getElementById('closeShopBtn').addEventListener('click', toggleShop);
+
+        // ==========================================
+        // 動態產生 100 等槍枝升級資料
+        // ==========================================
+        const gunUpgrades = [];
+        for (let i = 1; i <= 100; i++) {
+            let type = 'single';
+            let bulletCount = 1;
+            let desc = '';
+            
+            if (i < 5) { type = 'single'; bulletCount = 1; desc = '提升傷害與射速'; }
+            else if (i < 15) { type = 'double'; bulletCount = 2; desc = '雙重發射！火力倍增'; }
+            else if (i < 30) { type = 'spread'; bulletCount = 3; desc = '三重散彈！大範圍掃射'; }
+            else if (i < 50) { type = 'spread'; bulletCount = 5; desc = '五重散彈！怪物退散'; }
+            else if (i < 75) { type = 'spread'; bulletCount = 7; desc = '七重散彈！全方位壓制'; }
+            else if (i < 100) { type = 'spread'; bulletCount = 10; desc = '十重彈幕！無死角清場'; }
+            else { type = 'max'; bulletCount = 15; desc = '終極神槍！毀天滅地 (MAX)'; }
+
+            if (i === 1) desc = '初始手槍';
+
+            let cost = (i === 1) ? 0 : Math.floor(50 * Math.pow(1.08, i - 1) + (i * 20));
+            let damage = 15 + i * 5; 
+            let fireRate = Math.max(40, 300 - i * 3); 
+            let color = `hsl(${(i * 25) % 360}, 100%, 60%)`;
+
+            gunUpgrades.push({
+                level: i, damage: damage, fireRate: fireRate,
+                type: type, bulletCount: bulletCount, cost: cost,
+                color: color, desc: desc
+            });
+        }
+        const MAX_GUN_LEVEL = 100;
+
+        const player = {
+            speed: 0.12, // 3D 移動速度調配，與原本的走動感保持同速，毫不急躁
+            hp: 1000,
+            maxHp: 1000,
+            coins: 0,
+            gunLevel: 1,
+            lastShotTime: 0
+        };
+
+        // ==========================================
+        // 智能動態題庫引擎 (五大界生物分類)
+        // ==========================================
+        const kingdomData = {
+            "原核生物界": {
+                organisms: ["大腸桿菌", "藍綠菌 (藍細菌)", "乳酸菌", "肺炎鏈球菌", "結核桿菌", "金黃色葡萄球菌", "幽門螺旋桿菌", "沙門氏菌", "念珠藻", "霍亂弧菌"],
+                traits: ["細胞內沒有核膜", "缺乏真正的細胞核", "遺傳物質裸露在細胞質中", "缺乏粒線體等具膜胞器", "是地球上最原始的生命形式"]
+            },
+            "原生生物界": {
+                organisms: ["草履蟲", "變形蟲", "眼蟲", "昆布", "石花菜", "矽藻", "黏菌", "紫菜", "新月藻", "石蓴", "海帶", "瘧原蟲", "微孢子蟲"],
+                traits: ["多數為單細胞，少數為簡單多細胞", "包含原生動物、原生藻類與原生菌類", "是最簡單的真核生物", "多數生活在水中或潮濕環境"]
+            },
+            "真菌界": {
+                organisms: ["香菇", "酵母菌", "黑黴菌", "木耳", "金針菇", "靈芝", "冬蟲夏草", "青黴菌", "洋菇", "松露", "竹蓀", "紅麴菌"],
+                traits: ["細胞具有細胞壁，但不含葉綠體", "除酵母菌外，多由菌絲構成", "將酵素分泌到體外分解有機物", "主要利用孢子進行繁殖", "在生態系中扮演分解者"]
+            },
+            "植物界": {
+                organisms: ["蘋果樹", "蕨類 (如腎蕨)", "地錢", "榕樹", "蘇鐵", "稻米", "百合花", "向日葵", "松樹", "竹子", "土馬騣", "山蘇"],
+                traits: ["細胞壁主要成分為纖維素", "含有葉綠體，能進行光合作用", "多數具有根、莖、葉的分化", "皆為多細胞真核生物", "在生態系中扮演生產者"]
+            },
+            "動物界": {
+                organisms: ["狗", "貓", "蝴蝶", "蚯蚓", "人類", "青蛙", "麻雀", "蜘蛛", "海星", "珊瑚", "水母", "蝸牛", "黑熊", "老鷹"],
+                traits: ["細胞缺乏細胞壁與葉綠體", "必須從外界攝取有機物 (異營)", "多數具有神經與肌肉系統", "多數能自由移動尋找食物", "在生態系中扮演消費者"]
+            }
+        };
+
+        const questionTemplates = [
+            (org, kingdom) => `請問「${org}」在五大界分類中屬於哪一界？`,
+            (org, kingdom) => `若要在野外採集「${org}」，在生物學上牠被歸類於下列何者？`,
+            (org, kingdom) => `下列哪一種生物屬於「${kingdom}」？`,
+            (org, kingdom) => `若想觀察「${kingdom}」的生物，下列哪一個選項是正確的代表生物？`,
+            (trait, kingdom) => `「${trait}」是下列哪一界生物的共同特徵？`,
+            (trait, kingdom) => `在生物分類上，主要依據「${trait}」來定義下列哪一界？`,
+            (trait, kingdom) => `下列關於「${kingdom}」的敘述，何者正確？`
+        ];
+
+        const usedQuestions = new Set();
+
+        function getRandomItem(arr) {
+            return arr[Math.floor(Math.random() * arr.length)];
+        }
+
+        function shuffleArray(arr) {
+            return arr.sort(() => Math.random() - 0.5);
+        }
+
+        function generateUniqueQuiz() {
+            const kingdomNames = Object.keys(kingdomData);
+            const correctKingdom = getRandomItem(kingdomNames);
+            const incorrectKingdoms = kingdomNames.filter(k => k !== correctKingdom);
+            shuffleArray(incorrectKingdoms);
+
+            const type = Math.floor(Math.random() * 4);
+            let q, answer, wrong1, wrong2, wrong3, desc;
+
+            if (type === 0) {
+                const org = getRandomItem(kingdomData[correctKingdom].organisms);
+                q = Math.random() > 0.5 ? questionTemplates[0](org) : questionTemplates[1](org);
+                answer = correctKingdom;
+                wrong1 = incorrectKingdoms[0]; wrong2 = incorrectKingdoms[1]; wrong3 = incorrectKingdoms[2];
+                desc = `${org} 具有 ${correctKingdom} 的特徵，故分類於此。`;
+            } else if (type === 1) { 
+                q = Math.random() > 0.5 ? questionTemplates[2]("", correctKingdom) : questionTemplates[3]("", correctKingdom);
+                answer = getRandomItem(kingdomData[correctKingdom].organisms);
+                wrong1 = getRandomItem(kingdomData[incorrectKingdoms[0]].organisms);
+                wrong2 = getRandomItem(kingdomData[incorrectKingdoms[1]].organisms);
+                wrong3 = getRandomItem(kingdomData[incorrectKingdoms[2]].organisms);
+                desc = `${answer} 是 ${correctKingdom} 的代表性生物。`;
+            } else if (type === 2) { 
+                const trait = getRandomItem(kingdomData[correctKingdom].traits);
+                q = Math.random() > 0.5 ? questionTemplates[4](trait) : questionTemplates[5](trait);
+                answer = correctKingdom;
+                wrong1 = incorrectKingdoms[0]; wrong2 = incorrectKingdoms[1]; wrong3 = incorrectKingdoms[2];
+                desc = `因為「${trait}」是區分 ${correctKingdom} 的關鍵特徵。`;
+            } else { 
+                q = questionTemplates[6]("", correctKingdom);
+                answer = getRandomItem(kingdomData[correctKingdom].traits);
+                wrong1 = getRandomItem(kingdomData[incorrectKingdoms[0]].traits);
+                wrong2 = getRandomItem(kingdomData[incorrectKingdoms[1]].traits);
+                wrong3 = getRandomItem(kingdomData[incorrectKingdoms[2]].traits);
+                desc = `${correctKingdom} 的主要特徵就是：${answer}。`;
+            }
+
+            let options = [answer, wrong1, wrong2, wrong3];
+            return { q, options, answer, desc };
+        }
+
+
+        // 實體陣列：子彈、怪物、粒子、浮動文字
+        let bullets = [];
+        let enemies = [];
+        let particles = [];
+
+        function updateUI() {
+            hpText.innerText = `${Math.floor(player.hp)} / ${player.maxHp}`;
+            const hpPercent = Math.max(0, (player.hp / player.maxHp) * 100);
+            hpBar.style.width = `${hpPercent}%`;
+            if (hpPercent < 30) {
+                hpBar.className = "h-full transition-all duration-200 bg-red-600";
+            } else if (hpPercent < 70) {
+                hpBar.className = "h-full transition-all duration-200 bg-yellow-500";
+            } else {
+                hpBar.className = "h-full transition-all duration-200 bg-green-500";
+            }
+            coinText.innerText = player.coins;
+            gunLevelText.innerText = player.gunLevel + (player.gunLevel === MAX_GUN_LEVEL ? " (MAX)" : "");
+            killCountText.innerText = killsForNextLevel;
+            monsterLevelText.innerText = `Lv ${monsterLevel}`;
+            quizCountText.innerText = answeredQuestionsCount;
+        }
+
+        function toggleShop() {
+            if (isGameOver || isQuizActive) return;
+            isPaused = !isPaused;
+            if (isPaused) {
+                shopPanel.classList.remove('hidden');
+                shopMessage.innerText = "";
+                updateShopUI();
+            } else {
+                shopPanel.classList.add('hidden');
+                lastQuizTime = Date.now();
+            }
+        }
+
+        function updateShopUI() {
+            const nextGun = gunUpgrades[player.gunLevel];
+            if (nextGun && player.gunLevel < MAX_GUN_LEVEL) {
+                upgradeTitle.innerText = `升級槍枝 (Lv ${nextGun.level})`;
+                upgradeDesc.innerText = nextGun.desc;
+                upgradeBtn.innerText = `$${nextGun.cost}`;
+                upgradeBtn.disabled = false;
+                upgradeBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            } else {
+                upgradeTitle.innerText = `槍枝已滿級`;
+                upgradeDesc.innerText = `無可挑剔的火力 (100等滿等)`;
+                upgradeBtn.innerText = `MAX`;
+                upgradeBtn.disabled = true;
+                upgradeBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        window.buyItem = function(itemType) {
+            shopMessage.innerText = "";
+            if (itemType === 'heal_small') {
+                if (player.coins >= 15) {
+                    if (player.hp >= player.maxHp) { shopMessage.innerText = "血量已經滿了！"; return; }
+                    player.coins -= 15;
+                    player.hp = Math.min(player.maxHp, player.hp + 250);
+                    shopMessage.innerText = "購買成功！回復 250 HP";
+                    shopMessage.className = "text-center text-green-400 font-bold h-6 mb-4";
+                } else {
+                    shopMessage.innerText = "金錢不足！";
+                    shopMessage.className = "text-center text-red-400 font-bold h-6 mb-4";
+                }
+            } else if (itemType === 'heal_large') {
+                if (player.coins >= 25) {
+                    if (player.hp >= player.maxHp) { shopMessage.innerText = "血量已經滿了！"; return; }
+                    player.coins -= 25;
+                    player.hp = Math.min(player.maxHp, player.hp + 500);
+                    shopMessage.innerText = "購買成功！回復 500 HP";
+                    shopMessage.className = "text-center text-green-400 font-bold h-6 mb-4";
+                } else {
+                    shopMessage.innerText = "金錢不足！";
+                    shopMessage.className = "text-center text-red-400 font-bold h-6 mb-4";
+                }
+            } else if (itemType === 'upgrade_gun') {
+                const nextGun = gunUpgrades[player.gunLevel];
+                if (nextGun && player.gunLevel < MAX_GUN_LEVEL) {
+                    if (player.coins >= nextGun.cost) {
+                        player.coins -= nextGun.cost;
+                        player.gunLevel++;
+                        shopMessage.innerText = "槍枝升級成功！";
+                        shopMessage.className = "text-center text-blue-400 font-bold h-6 mb-4";
+                        updateShopUI();
+                    } else {
+                        shopMessage.innerText = "金錢不足！";
+                        shopMessage.className = "text-center text-red-400 font-bold h-6 mb-4";
+                    }
+                }
+            }
+            updateUI();
+        }
+
+        function triggerQuiz() {
+            isQuizActive = true;
+            quizFeedback.innerText = "";
+            quizPanel.classList.remove('hidden');
+
+            let quizObj;
+            let attempts = 0;
+            let hashStr = "";
+            do {
+                quizObj = generateUniqueQuiz();
+                hashStr = quizObj.q + "|" + quizObj.options.slice().sort().join(","); 
+                attempts++;
+            } while (usedQuestions.has(hashStr) && attempts < 100);
+
+            if (usedQuestions.size >= 10000 || attempts >= 100) {
+                usedQuestions.clear();
+            }
+            usedQuestions.add(hashStr);
+
+            questionText.innerText = quizObj.q;
+
+            const shuffledOptions = shuffleArray([...quizObj.options]);
+            quizOptions.innerHTML = "";
+            shuffledOptions.forEach(opt => {
+                const btn = document.createElement('button');
+                btn.className = "bg-blue-750 hover:bg-blue-600 text-white font-bold py-4 px-6 rounded-lg text-lg md:text-xl transition transform active:scale-95 leading-snug border-2 border-blue-900";
+                btn.innerText = opt;
+                btn.addEventListener('click', () => handleQuizAnswer(opt, quizObj.answer, quizObj.desc));
+                quizOptions.appendChild(btn);
+            });
+        }
+
+        function handleQuizAnswer(selected, correct, desc) {
+            const buttons = quizOptions.querySelectorAll('button');
+            buttons.forEach(btn => btn.disabled = true);
+
+            if (selected === correct) {
+                quizFeedback.innerHTML = `<span class="text-green-400">🎉 答對了！ ${desc} (+ $15 遊戲幣, +150 HP)</span>`;
+                player.coins += 15;
+                player.hp = Math.min(player.maxHp, player.hp + 150);
+                answeredQuestionsCount++; 
+                updateUI();
+                
+                createParticles(playerGroup.position.x, playerGroup.position.z, 0x10b981);
+            } else {
+                quizFeedback.innerHTML = `<span class="text-red-400">❌ 答錯囉！正確答案是：【${correct}】。</span>`;
+                answeredQuestionsCount++; 
+                updateUI();
+            }
+
+            setTimeout(() => {
+                quizPanel.classList.add('hidden');
+                isQuizActive = false;
+                lastQuizTime = Date.now();
+            }, 3000);
+        }
+
+        function shoot() {
+            const now = Date.now();
+            const gun = gunUpgrades[player.gunLevel - 1];
+            
+            if (now - player.lastShotTime < gun.fireRate) return;
+            player.lastShotTime = now;
+
+            // 計算槍口發射方向
+            const angle = playerGroup.rotation.y;
+            const bulletSpeed = 0.5;
+
+            if (gun.type === 'single') {
+                createBulletMesh(playerGroup.position.x, playerGroup.position.z, Math.cos(angle) * bulletSpeed, -Math.sin(angle) * bulletSpeed, gun.damage, gun.color);
+            } else if (gun.type === 'double') {
+                const offset = 0.4;
+                const bx1 = playerGroup.position.x + Math.sin(angle) * offset;
+                const bz1 = playerGroup.position.z + Math.cos(angle) * offset;
+                const bx2 = playerGroup.position.x - Math.sin(angle) * offset;
+                const bz2 = playerGroup.position.z - Math.cos(angle) * offset;
+
+                createBulletMesh(bx1, bz1, Math.cos(angle) * bulletSpeed, -Math.sin(angle) * bulletSpeed, gun.damage, gun.color);
+                createBulletMesh(bx2, bz2, Math.cos(angle) * bulletSpeed, -Math.sin(angle) * bulletSpeed, gun.damage, gun.color);
+            } else {
+                const count = gun.bulletCount;
+                const totalSpread = Math.min(Math.PI / 1.5, 0.12 * count); 
+                const angleStep = totalSpread / (count > 1 ? count - 1 : 1);
+                const startAngle = angle - totalSpread / 2;
+                
+                for (let i = 0; i < count; i++) {
+                    const currentAngle = startAngle + i * angleStep;
+                    createBulletMesh(
+                        playerGroup.position.x, playerGroup.position.z, 
+                        Math.cos(currentAngle) * bulletSpeed, -Math.sin(currentAngle) * bulletSpeed, 
+                        gun.damage, gun.color
+                    );
+                }
+            }
+        }
+
+        function createBulletMesh(x, z, vx, vz, damage, colorStr) {
+            const colorCode = new THREE.Color(colorStr);
+            const bGeo = new THREE.SphereGeometry(0.2, 8, 8);
+            const bMat = new THREE.MeshBasicMaterial({ color: colorCode });
+            const mesh = new THREE.Mesh(bGeo, bMat);
+            mesh.position.set(x, 1, z);
+            scene.add(mesh);
+
+            bullets.push({
+                mesh: mesh,
+                vx: vx,
+                vz: vz,
+                damage: damage,
+                life: 120
+            });
+        }
+
+        function spawnEnemy() {
+            // 在玩家外圍隨機生成
+            const distance = 40;
+            const angle = Math.random() * Math.PI * 2;
+            const x = playerGroup.position.x + Math.cos(angle) * distance;
+            const z = playerGroup.position.z + Math.sin(angle) * distance;
+
+            // 隨等級指數增強
+            const enemyHp = 30 + (monsterLevel - 1) * 20 + Math.pow(monsterLevel, 1.4) * 8;
+            const enemyDamage = 10 + (monsterLevel - 1) * 3 + Math.floor(monsterLevel * 0.5);
+            const enemySpeed = Math.min(0.08, 0.03 + (monsterLevel - 1) * 0.003 + Math.random() * 0.015);
+            const enemyReward = (Math.floor(Math.random() * 5) + 3) + Math.floor(Math.pow(monsterLevel, 1.3)) * 3;
+
+            // 建立 3D 怪物外觀：多面體，看起來既科幻又安全
+            const eGeo = new THREE.DodecahedronGeometry(0.8);
+            const hue = (140 - (monsterLevel - 1) * 15) % 360;
+            const enemyColor = new THREE.Color(`hsl(${hue < 0 ? hue + 360 : hue}, 80%, 45%)`);
+            const eMat = new THREE.MeshStandardMaterial({ color: enemyColor, roughness: 0.4 });
+            const mesh = new THREE.Mesh(eGeo, eMat);
+            mesh.position.set(x, 0.8, z);
+            mesh.castShadow = true;
+            scene.add(mesh);
+
+            enemies.push({
+                mesh: mesh,
+                hp: enemyHp,
+                maxHp: enemyHp,
+                speed: enemySpeed,
+                damage: enemyDamage,
+                reward: enemyReward,
+                bounceTime: Math.random() * 100 // 彈跳動畫計時
+            });
+        }
+
+        function createParticles(x, z, colorHex) {
+            for (let i = 0; i < 8; i++) {
+                const pGeo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
+                const pMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+                const mesh = new THREE.Mesh(pGeo, pMat);
+                mesh.position.set(x, 1, z);
+                scene.add(mesh);
+
+                particles.push({
+                    mesh: mesh,
+                    vx: (Math.random() - 0.5) * 0.2,
+                    vy: Math.random() * 0.15,
+                    vz: (Math.random() - 0.5) * 0.2,
+                    life: 30
+                });
+            }
+        }
+
+        // 3D 遊戲循環
+        let enemySpawnTimer = 0;
+
+        function update() {
+            if (isPaused || isGameOver || isQuizActive) return;
+
+            // 檢查問答時間
+            const now = Date.now();
+            if (now - lastQuizTime >= QUIZ_INTERVAL) {
+                triggerQuiz();
+                return;
+            }
+
+            // WASD 移動邏輯 (等比走動感，不提速)
+            let dx = 0;
+            let dz = 0;
+            if (keys.w) dz -= 1;
+            if (keys.s) dz += 1;
+            if (keys.a) dx -= 1;
+            if (keys.d) dx += 1;
+
+            if (dx !== 0 && dz !== 0) {
+                const len = Math.sqrt(dx * dx + dz * dz);
+                dx /= len;
+                dz /= len;
+            }
+
+            playerGroup.position.x += dx * player.speed;
+            playerGroup.position.z += dz * player.speed;
+
+            // 地圖邊界限制
+            playerGroup.position.x = Math.max(-145, Math.min(145, playerGroup.position.x));
+            playerGroup.position.z = Math.max(-145, Math.min(145, playerGroup.position.z));
+
+            // 相機流暢跟隨主角 (這就是3D走動精髓！)
+            camera.position.x = THREE.MathUtils.lerp(camera.position.x, playerGroup.position.x, 0.08);
+            camera.position.z = THREE.MathUtils.lerp(camera.position.z, playerGroup.position.z + 16, 0.08);
+            camera.position.y = 13; // 固定相機高度
+            camera.lookAt(new THREE.Vector3(playerGroup.position.x, 0, playerGroup.position.z));
+
+            // 3D 射線檢測，讓主角隨滑鼠轉向
+            raycaster.setFromCamera(mousePosition, camera);
+            const intersects = raycaster.intersectObject(floor);
+            if (intersects.length > 0) {
+                const targetPoint = intersects[0].point;
+                const angle = Math.atan2(targetPoint.x - playerGroup.position.x, targetPoint.z - playerGroup.position.z);
+                // 順暢轉向
+                playerGroup.rotation.y = angle - Math.PI / 2;
+            }
+
+            // 射擊
+            if (isMouseDown) shoot();
+
+            // 子彈更新
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                const b = bullets[i];
+                b.mesh.position.x += b.vx;
+                b.mesh.position.z += b.vz;
+                b.life--;
+
+                if (b.life <= 0) {
+                    scene.remove(b.mesh);
+                    b.mesh.geometry.dispose();
+                    b.mesh.material.dispose();
+                    bullets.splice(i, 1);
+                }
+            }
+
+            // 怪物生成
+            enemySpawnTimer++;
+            const spawnInterval = Math.max(15, 60 - (monsterLevel * 2));
+            if (enemySpawnTimer > spawnInterval) {
+                spawnEnemy();
+                enemySpawnTimer = 0;
+            }
+
+            // 怪物更新、碰撞與卡通彈跳動畫
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                const enemy = enemies[i];
+                
+                // 朝玩家移動
+                const angleToPlayer = Math.atan2(playerGroup.position.x - enemy.mesh.position.x, playerGroup.position.z - enemy.mesh.position.z);
+                enemy.mesh.position.x += Math.sin(angleToPlayer) * enemy.speed;
+                enemy.mesh.position.z += Math.cos(angleToPlayer) * enemy.speed;
+
+                // 怪物彈跳走路動畫 (Squash and Stretch 3D 質感)
+                enemy.bounceTime += 0.15;
+                const scaleY = 1 + Math.sin(enemy.bounceTime) * 0.15;
+                const scaleXZ = 1 - Math.sin(enemy.bounceTime) * 0.08;
+                enemy.mesh.scale.set(scaleXZ, scaleY, scaleXZ);
+                enemy.mesh.position.y = 0.8 + Math.max(0, Math.sin(enemy.bounceTime) * 0.3);
+
+                // 碰撞檢測：玩家 vs 怪物
+                const distToPlayer = enemy.mesh.position.distanceTo(playerGroup.position);
+                if (distToPlayer < 1.8) {
+                    player.hp -= enemy.damage;
+                    scene.remove(enemy.mesh);
+                    enemy.mesh.geometry.dispose();
+                    enemy.mesh.material.dispose();
+                    enemies.splice(i, 1);
+                    updateUI();
+
+                    if (player.hp <= 0) {
+                        isGameOver = true;
+                        gameOverPanel.classList.remove('hidden');
+                    }
+                    continue;
+                }
+
+                // 碰撞檢測：子彈 vs 怪物
+                for (let j = bullets.length - 1; j >= 0; j--) {
+                    const b = bullets[j];
+                    const distToBullet = b.mesh.position.distanceTo(enemy.mesh.position);
+                    if (distToBullet < 1.3) {
+                        enemy.hp -= b.damage;
+                        createParticles(b.mesh.position.x, b.mesh.position.z, b.mesh.material.color);
+                        
+                        scene.remove(b.mesh);
+                        b.mesh.geometry.dispose();
+                        b.mesh.material.dispose();
+                        bullets.splice(j, 1);
+
+                        if (enemy.hp <= 0) {
+                            createParticles(enemy.mesh.position.x, enemy.mesh.position.z, enemy.mesh.material.color);
+                            player.coins += enemy.reward;
+
+                            totalKills++;
+                            killsForNextLevel++;
+
+                            if (killsForNextLevel >= 20) {
+                                monsterLevel++;
+                                killsForNextLevel = 0;
+                            }
+
+                            updateUI();
+                            scene.remove(enemy.mesh);
+                            enemy.mesh.geometry.dispose();
+                            enemy.mesh.material.dispose();
+                            enemies.splice(i, 1);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // 粒子更新
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.mesh.position.x += p.vx;
+                p.mesh.position.y += p.vy;
+                p.mesh.position.z += p.vz;
+                p.vy -= 0.01; // 重力
+                p.life--;
+                
+                if (p.mesh.material.opacity > 0) {
+                    p.mesh.material.opacity = p.life / 30;
+                }
+
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    p.mesh.geometry.dispose();
+                    p.mesh.material.dispose();
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        // 主渲染循環
+        function gameLoop() {
+            requestAnimationFrame(gameLoop);
+            update();
+            renderer.render(scene, camera);
+        }
+
+        // 啟動遊戲
+        updateUI();
+        gameLoop();
+
+    </script>
+</body>
+</html>
